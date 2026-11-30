@@ -403,7 +403,7 @@ let ISEG = 'analytics';
 V.stats = async () => {
   let h = `<div class="seg" style="grid-template-columns:repeat(3,1fr)"><button aria-pressed="${ISEG === 'analytics'}" data-s="analytics">Analytics</button><button aria-pressed="${ISEG === 'reports'}" data-s="reports">Reports</button><button aria-pressed="${ISEG === 'research'}" data-s="research">Research</button></div>`;
   if (ISEG === 'analytics') { const L = S.latest, H = S.history;
-    h += `<h2>Analytics</h2><p class="sub">${L ? 'Updated ' + ago(L.pulse_at || L.at) + ' from the official Instagram API (every hour).' : 'No API data yet: syncs every hour once Instagram is connected.'}</p>`;
+    h += `<h2>Analytics</h2><p class="sub">${L ? 'Updated ' + ago(L.pulse_at || L.at) + ' from the official Instagram API (every 2 hours).' : 'No API data yet: syncs every hour once Instagram is connected.'}</p>`;
     if (L) { const d = L.day || {};
       h += `<div class="kpis"><div class="kpi"><b>${L.followers ?? '—'}</b><span>Followers</span></div><div class="kpi"><b>${L.posts ?? '—'}</b><span>Posts</span></div><div class="kpi"><b>${d.views ?? '—'}</b><span>Views, last day</span></div><div class="kpi"><b>${d.profile_views ?? '—'}</b><span>Profile visits, last day</span></div></div>`;
       if (H.length > 1) h += `<div class="card"><b>Followers</b>${spark(H.map((x) => x.followers || 0))}<div class="sub" style="margin:0">Goal: 1,000</div></div>`;

@@ -77,6 +77,7 @@ th { color: var(--mute); font-weight: 600; }
 .feed div { padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; } .feed small { color: var(--mute); display: block; }
 .setup ol { padding-left: 20px; color: var(--mute); } .setup li { margin: 6px 0; }
 @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+.btnlink { display: inline-block; text-decoration: none; text-align: center; font: 700 15px/1 Inter; border-radius: 12px; padding: 14px 16px; flex: 1; }
 </style></head>
 <body>
 <header><img src="icon.png" alt=""><h1>Zelvero Agency</h1><span class="pill" id="mode">…</span></header>
@@ -309,10 +310,64 @@ async function postClick(e) {
   return false; }
 
 /* ---------- Leads + inbox ---------- */
+/* ---------- Leads: messages, sales pipeline, new shops to contact ---------- */
+let LSEG = 'msgs';
+const STAGES = ['to-contact', 'contacted', 'talking', 'demo', 'trial', 'won', 'lost'];
+const STAGE_AR = { 'to-contact': 'لازم نحكيه', contacted: 'حكيناه', talking: 'عم نحكي', demo: 'ديمو', trial: 'تجربة', won: 'اشترى ✓', lost: 'ما مشي' };
+const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+const todayIso = () => new Date().toISOString().slice(0, 10);
+const leadLink = (l) => l.phone ? `https://wa.me/${String(l.phone).replace(/\D/g, '')}` : l.url ? l.url : l.handle ? `https://instagram.com/${encodeURIComponent(l.handle)}` : '';
+async function pipelineView() {
+  let LD = null; try { LD = await readJsonDoc('content/leads.json'); } catch { LD = { path: 'content/leads.json', sha: undefined, data: [] }; }
+  const all = Array.isArray(LD.data) ? LD.data : (LD.data = []);
+  const seg = `<div class="seg" style="grid-template-columns:repeat(3,1fr)"><button aria-pressed="${LSEG === 'msgs'}" data-l="msgs">Messages</button><button aria-pressed="${LSEG === 'pipe'}" data-l="pipe">Pipeline</button><button aria-pressed="${LSEG === 'find'}" data-l="find">New shops</button></div>`;
+  let h = seg;
+  if (LSEG === 'pipe') {
+    const open = all.filter((l) => !['won', 'lost', 'to-contact'].includes(l.stage));
+    const due = open.filter((l) => l.follow_up && l.follow_up <= todayIso());
+    h += `<h2>Pipeline</h2><p class="sub">From first message to sale. The agency reminds you who to follow up; you send the messages.</p>`;
+    h += `<div class="kpis">${['contacted', 'talking', 'demo', 'trial', 'won'].map((s) => `<div class="kpi"><b>${all.filter((l) => l.stage === s).length}</b><span>${STAGE_AR[s]}</span></div>`).join('')}<div class="kpi"><b>${due.length}</b><span>Follow up today</span></div></div>`;
+    h += `<details class="card"><summary><b>+ Add a lead</b> <span class="sub">(WhatsApp, landing page, walk-in, referral)</span></summary>
+      <label>Name / shop</label><input id="nlName"><label>Phone (WhatsApp) or Instagram</label><input id="nlContact" dir="ltr" placeholder="96170123456 or @shop">
+      <label>Shop type, area</label><input id="nlShop"><label>Came from</label><select id="nlSrc"><option>landing</option><option>whatsapp</option><option>walk-in</option><option>referral</option><option>instagram</option></select>
+      <div class="actions"><button id="nlAdd">Add</button></div></details>`;
+    const list = [...due, ...open.filter((l) => !due.includes(l)), ...all.filter((l) => ['won', 'lost'].includes(l.stage)).slice(-10)];
+    if (!list.length) h += `<div class="empty">No leads yet. They come from DMs, comments, the bio page and New shops.</div>`;
+    for (const l of list) { const i = all.indexOf(l), late = l.follow_up && l.follow_up <= todayIso() && !['won', 'lost'].includes(l.stage);
+      h += `<article class="card" data-li="${i}"><div class="row"><div class="grow"><b dir="auto">${esc(l.name || l.handle || 'Lead')}</b> <span class="sub">${esc(l.source || '')}${l.shop ? ' · ' + esc(l.shop) : ''}</span></div><span class="tag">${esc(STAGE_AR[l.stage] || l.stage)}</span></div>
+        ${late ? `<p style="margin:6px 0;color:var(--acc)">Follow up today</p>` : ''}${l.first_message ? `<div class="msg" dir="auto">${esc(l.first_message)}</div>` : ''}
+        <div class="row" style="gap:8px"><div class="grow"><label>Stage</label><select class="lst">${STAGES.map((s) => `<option value="${s}" ${l.stage === s ? 'selected' : ''}>${STAGE_AR[s]}</option>`).join('')}</select></div>
+        <div style="width:44%"><label>Next follow-up</label><input class="lfu" type="date" value="${esc(l.follow_up || '')}"></div></div>
+        <label>Notes</label><textarea class="lno" dir="auto">${esc(l.notes || '')}</textarea>
+        <div class="actions">${leadLink(l) ? `<a class="ghost btnlink" href="${esc(leadLink(l))}" target="_blank" rel="noopener">Open chat</a>` : ''}<button data-la="save">Save</button></div></article>`; }
+  } else {
+    const pros = all.filter((l) => l.source === 'prospect' && l.stage === 'to-contact');
+    h += `<h2>New shops</h2><p class="sub">Shops and pages in Lebanon that just opened or sell without a website, found by the Prospecting agent. Open, paste the message, send it yourself, then tap “Sent”.</p>`;
+    if (!pros.length) h += `<div class="empty">No new shops today. The agent looks every morning.</div>`;
+    for (const l of pros) { const i = all.indexOf(l);
+      h += `<article class="card" data-li="${i}"><div class="row"><div class="grow"><b dir="auto">${esc(l.name || l.handle)}</b> <span class="sub">${esc(l.shop || '')}${l.area ? ' · ' + esc(l.area) : ''}</span></div></div>
+        ${l.why ? `<p class="sub" style="margin:6px 0" dir="auto">${esc(l.why)}</p>` : ''}${l.evidence ? `<p class="sub" style="margin:0 0 6px"><a href="${esc(l.evidence)}" target="_blank" rel="noopener" style="color:var(--acc)">Where we saw it</a></p>` : ''}
+        <label>Message</label><textarea class="ldm" dir="auto">${esc(l.draft_dm || '')}</textarea>
+        <div class="actions">${leadLink(l) ? `<a class="ghost btnlink" href="${esc(leadLink(l))}" target="_blank" rel="noopener">Open page</a>` : ''}<button class="ghost" data-la="copy">Copy</button><button data-la="sent">Sent ✓</button><button class="danger" data-la="skip">Not a fit</button></div></article>`; }
+  }
+  $('#view').innerHTML = h;
+  $('#view').querySelectorAll('[data-l]').forEach((b) => (b.onclick = () => { LSEG = b.dataset.l; V.inbox(); }));
+  const add = $('#nlAdd'); if (add) add.onclick = async () => { const c = $('#nlContact').value.trim(); if (!$('#nlName').value.trim() && !c) { toast('Write a name or contact'); return; }
+    all.push({ id: 'L-' + Date.now(), name: $('#nlName').value.trim(), phone: /^\+?\d{6,}$/.test(c.replace(/\s/g, '')) ? c.replace(/\D/g, '') : '', handle: c.startsWith('@') ? c.slice(1) : '', shop: $('#nlShop').value.trim(), source: $('#nlSrc').value, stage: 'talking', created: todayIso(), changed: todayIso(), follow_up: addDays(1), notes: '' });
+    add.disabled = true; try { await (LD.sha ? writeJson(LD, 'add lead') : createJson(LD.path, all, 'add lead')); toast('Added.'); V.inbox(); } catch (e) { toast(e.message); add.disabled = false; } };
+  $('#view').onclick = async (e) => { const b = e.target.closest('button[data-la]'); if (!b) return; const card = b.closest('.card'); const l = all[+card.dataset.li];
+    if (b.dataset.la === 'copy') { try { await navigator.clipboard.writeText($('.ldm', card).value); toast('Copied.'); } catch { toast('Select the text and copy it.'); } return; }
+    if (b.dataset.la === 'save') { const ns = $('.lst', card).value; if (ns !== l.stage) { l.stage = ns; l.changed = todayIso(); } l.follow_up = ['won', 'lost'].includes(l.stage) ? null : ($('.lfu', card).value || addDays(2)); l.notes = $('.lno', card).value; }
+    if (b.dataset.la === 'sent') { l.stage = 'contacted'; l.changed = todayIso(); l.follow_up = addDays(2); l.draft_dm = $('.ldm', card).value; }
+    if (b.dataset.la === 'skip') { l.stage = 'lost'; l.changed = todayIso(); l.follow_up = null; l.notes = (l.notes || '') + ' not a fit'; }
+    b.disabled = true; try { await writeJson(LD, `lead ${l.id} ${l.stage}`); toast('Saved.'); V.inbox(); } catch (err) { toast(err.message); b.disabled = false; } };
+}
 V.inbox = async () => {
+  if (LSEG !== 'msgs') return pipelineView();
   const th = S.inbox.sort((a, b) => (b.data.messages.at(-1)?.at || '').localeCompare(a.data.messages.at(-1)?.at || ''));
   const leads = th.filter((t) => t.data.tag === 'lead');
-  let h = `<h2>Leads & messages</h2><p class="sub">${leads.length} lead(s) · ${th.length} conversation(s). Replies are sent only when you tap Send.</p>`;
+  let h = `<div class="seg" style="grid-template-columns:repeat(3,1fr)"><button aria-pressed="true" data-l="msgs">Messages</button><button aria-pressed="false" data-l="pipe">Pipeline</button><button aria-pressed="false" data-l="find">New shops</button></div>`;
+  h += `<h2>Leads & messages</h2><p class="sub">${leads.length} lead(s) · ${th.length} conversation(s). Replies are sent only when you tap Send.</p>`;
   let KW = null; try { KW = await readJsonDoc('content/automation/keywords.json'); } catch { KW = null; }
   if (KW) { const k = KW.data, r = (k.rules || [])[0] || {};
     h += `<article class="card"><b>Keyword replies</b><p class="sub" style="margin:4px 0 8px">When someone comments ${esc((r.keywords || []).slice(0, 2).join(' / '))} on a post, the agency answers it for you within 30 minutes.</p>
@@ -324,15 +379,16 @@ V.inbox = async () => {
     h += `<article class="card" data-p="${esc(t.path)}"><div class="row"><div class="grow"><b>@${esc(d.from || 'someone')}</b> <span class="sub">${d.kind === 'dm' ? 'DM' : 'comment'}</span></div>${d.tag ? `<span class="tag ${esc(d.tag)}">${esc(d.tag)}</span>` : ''}<span class="tag">${esc(d.status)}</span></div>
       ${d.messages.slice(-4).map((m) => `<div class="msg ${m.from === 'us' ? 'us' : ''}" dir="auto">${esc(m.text)}</div>`).join('')}
       ${['sent', 'ignored'].includes(d.status) ? '' : `<label>Reply</label><textarea class="draft" dir="auto">${esc(d.draft)}</textarea>
-      <label>Lead stage</label><select class="stage"><option value="">—</option>${['new', 'qualified', 'demo', 'won', 'lost'].map((s) => `<option ${d.stage === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
+      <label>Lead stage</label><select class="stage"><option value="">—</option>${['talking', 'demo', 'trial', 'won', 'lost'].map((s) => `<option value="${s}" ${d.stage === s ? 'selected' : ''}>${STAGE_AR[s]}</option>`).join('')}</select>
       <div class="actions"><button class="primary" data-act="send">Send</button><button class="ghost" data-act="draft">Ask agent to draft</button><button class="danger" data-act="ignore">Ignore</button></div>`}
       ${d.error ? `<p class="sub" style="color:var(--bad)">${esc(d.error)}</p>` : ''}</article>`; }
   $('#view').innerHTML = h;
+  $('#view').querySelectorAll('[data-l]').forEach((b) => (b.onclick = () => { LSEG = b.dataset.l; V.inbox(); }));
   for (const [id, key] of [['kwPub', 'enabled'], ['kwDm', 'dm_enabled']]) { const b = $('#' + id); if (b && KW) b.onclick = async () => {
     const on = !KW.data[key]; if (on && !confirm(key === 'enabled' ? 'Turn on automatic public replies to keyword comments?' : 'Turn on automatic DMs? Only works after Meta approves App Review.')) return;
     b.disabled = true; try { KW.data[key] = on; await writeJson(KW, `${key} ${on ? 'on' : 'off'}`); toast(on ? 'On.' : 'Off.'); V.inbox(); } catch (e) { toast(e.message); b.disabled = false; } }; }
   $('#view').onclick = async (e) => { const b = e.target.closest('button[data-act]'); if (!b) return; const card = b.closest('.card'); const t = S.inbox.find((x) => x.path === card.dataset.p); const d = t.data;
-    d.draft = $('.draft', card).value; const st = $('.stage', card); if (st && st.value) { d.stage = st.value; if (st.value !== 'new') d.tag = 'lead'; } b.disabled = true;
+    d.draft = $('.draft', card).value; const st = $('.stage', card); if (st && st.value) { d.stage = st.value; d.tag = 'lead'; } b.disabled = true;
     try {
       if (b.dataset.act === 'send') { if (!d.draft.trim()) { toast('Write the reply first'); b.disabled = false; return; } hist(d, 'approved'); await writeJson(t, `approve reply ${d.id}`); await dispatch('tick.yml').catch(() => {}); toast('Approved. Sending within a minute.'); }
       else if (b.dataset.act === 'ignore') { hist(d, 'ignored'); await writeJson(t, `ignore ${d.id}`); toast('Ignored'); }

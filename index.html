@@ -135,19 +135,23 @@ const P = (re) => TREE.filter((p) => re.test(p)).sort();
 async function loadAll() {
   try { TREE = (await gh('/git/trees/main?recursive=1')).tree.filter((t) => t.type === 'blob').map((t) => t.path); } catch { TREE = []; }
   const runsPaths = P(/^data\/runs\/.*\.json$/).slice(-60);
-  const [queue, inbox, latest, history, requests, runs, agents, leads] = await Promise.all([
+  const [queue, inbox, latest, history, requests, runs, agents, leads, perf] = await Promise.all([
     Promise.all(P(/^content\/queue\/.*\.json$/).map(readJsonDoc)), Promise.all(P(/^content\/inbox\/.*\.json$/).map(readJsonDoc)),
     readJson('data/analytics/latest.json'), readJson('data/analytics/history.json'), Promise.all(P(/^content\/requests\/.*\.json$/).slice(-30).map(readJsonDoc)),
-    Promise.all(runsPaths.map(readJson)), readJson('agents/agents.json'), readJson('content/leads.json')]);
+    Promise.all(runsPaths.map(readJson)), readJson('agents/agents.json'), readJson('content/leads.json'), readJson('data/analytics/performance.json')]);
   const daily = P(/^data\/reports\/daily-\d{4}-\d\d-\d\d\.json$/).at(-1);
-  S = { queue: queue.sort((a, b) => (a.data.publish_at || '').localeCompare(b.data.publish_at || '')), inbox, latest, history: history || [], requests, runs: runs.filter(Boolean), agents: agents || [], leads: leads || [],
+  S = { queue: queue.sort((a, b) => (a.data.publish_at || '').localeCompare(b.data.publish_at || '')), inbox, latest, history: history || [], requests, runs: runs.filter(Boolean), agents: agents || [], leads: leads || [], perf,
     daily: daily ? await readJson(daily) : null, director: await readText((P(/^data\/reports\/daily-.*\.director\.md$/).at(-1)) || 'none') };
   try { const v = await gh('/actions/variables/DRY_RUN'); setMode(v.value !== '0'); } catch { setMode(true); }
   const nA = S.queue.filter((q) => q.data.status === 'ready').length, nI = S.inbox.filter((t) => ['new', 'drafted'].includes(t.data.status)).length, nE = S.runs.filter((r) => r.result === 'FAIL').length;
   badge('b-approve', nA); badge('b-inbox', nI); badge('b-agents', nE);
 }
 function badge(id, n) { const b = document.getElementById(id); if (!b) return; b.hidden = !n; b.textContent = n; }
-function setMode(dry) { const m = $('#mode'); m.textContent = dry ? 'Test mode' : 'Live'; m.className = 'pill ' + (dry ? 'dry' : 'live'); }
+function setMode(dry) { const m = $('#mode'); m.textContent = dry ? 'Test mode' : 'Live'; m.className = 'pill ' + (dry ? 'dry' : 'live'); m.style.cursor = 'pointer';
+  m.onclick = async () => { const goLive = dry;
+    if (!confirm(goLive ? 'Go Live? Approved posts set to "Auto" will be posted to Instagram at their time by the agency.' : 'Back to Test mode? Nothing will be posted automatically.')) return;
+    try { await gh('/actions/variables/DRY_RUN', { method: 'PATCH', body: JSON.stringify({ name: 'DRY_RUN', value: goLive ? '0' : '1' }) }); setMode(!goLive); toast(goLive ? 'Live: approved posts go out at their time.' : 'Test mode on.'); }
+    catch (e) { toast('Could not change: ' + e.message); } }; }
 const fmtDay = (iso) => new Date(iso).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 const fmtTime = (iso) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 const ago = (iso) => { const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
@@ -205,6 +209,12 @@ V.approve = async () => {
   if (SEG === 'cal') h += calendar(); else h += approvals();
   $('#view').innerHTML = h; hydrateMedia();
   $('#view').querySelectorAll('[data-seg]').forEach((b) => (b.onclick = () => { SEG = b.dataset.seg; V.approve(); }));
+  const aa = $('#approveAll'); if (aa) aa.onclick = async () => {
+    const batch = S.queue.filter((q) => q.data.status === 'ready' && q.data.publish_at && (!q.data.qa || q.data.qa.result === 'PASS'));
+    if (!confirm(`Approve ${batch.length} posts? Each one posts at its own time:\n` + batch.map((q) => `• ${fmtDay(q.data.publish_at)} ${fmtTime(q.data.publish_at)}  ${q.data.title || q.data.id}`).join('\n'))) return;
+    aa.disabled = true;
+    try { for (const q of batch) { q.data.error = null; hist(q.data, 'approved'); await writeJson(q, `approve ${q.data.id}`); } toast(`Approved ${batch.length}.`); await loadAll(); V.approve(); }
+    catch (e) { toast(e.message); aa.disabled = false; } };
   const t = $('#tick'); if (t) t.onclick = async () => { try { await dispatch('tick.yml'); toast('Publisher started. Check back in a minute.'); } catch (e) { toast('Could not start: ' + e.message); } };
   $('#view').querySelectorAll('[data-dl]').forEach((b) => (b.onclick = async () => { for (const p of b.dataset.dl.split('|')) { const u = await mediaUrl(p); const a = document.createElement('a'); a.href = u; a.download = p.split('/').pop(); a.click(); } }));
   $('#view').onclick = async (e) => { if (await postClick(e)) return; const b = e.target.closest('button[data-act]'); if (!b) return; const card = b.closest('.card'); const q = S.queue[+card.dataset.i]; const d = q.data;
@@ -221,6 +231,8 @@ function approvals() {
   const items = S.queue.filter((q) => ['ready', 'in-production', 'draft-script', 'failed'].includes(q.data.status));
   let h = `<h2>Ready for you</h2><p class="sub">Nothing is posted until you approve it.</p>`;
   if (!items.length) return h + `<div class="empty">All caught up.</div>`;
+  const batch = items.filter((q) => q.data.status === 'ready' && q.data.publish_at && (!q.data.qa || q.data.qa.result === 'PASS'));
+  if (batch.length > 1) h += `<div class="actions" style="margin-bottom:12px"><button id="approveAll">Approve all ${batch.length} (they post at their times)</button></div>`;
   for (const q of items) { const d = q.data;
     const media = d.slides ? `<div class="slides">${d.slides.map((s) => `<img data-src="${esc(s)}" alt="">`).join('')}</div>` : `<div class="media"><video data-src="${esc(d.preview)}" playsinline controls preload="none"></video><img data-src="${esc(d.cover)}" alt="Cover"></div>`;
     h += `<article class="card" data-i="${S.queue.indexOf(q)}">
@@ -301,6 +313,12 @@ V.inbox = async () => {
   const th = S.inbox.sort((a, b) => (b.data.messages.at(-1)?.at || '').localeCompare(a.data.messages.at(-1)?.at || ''));
   const leads = th.filter((t) => t.data.tag === 'lead');
   let h = `<h2>Leads & messages</h2><p class="sub">${leads.length} lead(s) · ${th.length} conversation(s). Replies are sent only when you tap Send.</p>`;
+  let KW = null; try { KW = await readJsonDoc('content/automation/keywords.json'); } catch { KW = null; }
+  if (KW) { const k = KW.data, r = (k.rules || [])[0] || {};
+    h += `<article class="card"><b>Keyword replies</b><p class="sub" style="margin:4px 0 8px">When someone comments ${esc((r.keywords || []).slice(0, 2).join(' / '))} on a post, the agency answers it for you within 30 minutes.</p>
+      <p class="sub" style="margin:0 0 4px">Public reply: “${esc(r.public_reply || '')}”</p>
+      <div class="actions"><button id="kwPub" class="${k.enabled ? '' : 'ghost'}">${k.enabled ? 'Public reply: ON' : 'Public reply: OFF'}</button><button id="kwDm" class="${k.dm_enabled ? '' : 'ghost'}">${k.dm_enabled ? 'Auto DM: ON' : 'Auto DM: OFF'}</button></div>
+      <p class="sub" style="margin:6px 0 0">Auto DM works after Meta approves it (App Review).</p></article>`; }
   if (!th.length) h += `<div class="empty">No messages synced yet. They appear once Instagram is connected (every 30 min).</div>`;
   for (const t of th) { const d = t.data;
     h += `<article class="card" data-p="${esc(t.path)}"><div class="row"><div class="grow"><b>@${esc(d.from || 'someone')}</b> <span class="sub">${d.kind === 'dm' ? 'DM' : 'comment'}</span></div>${d.tag ? `<span class="tag ${esc(d.tag)}">${esc(d.tag)}</span>` : ''}<span class="tag">${esc(d.status)}</span></div>
@@ -310,6 +328,9 @@ V.inbox = async () => {
       <div class="actions"><button class="primary" data-act="send">Send</button><button class="ghost" data-act="draft">Ask agent to draft</button><button class="danger" data-act="ignore">Ignore</button></div>`}
       ${d.error ? `<p class="sub" style="color:var(--bad)">${esc(d.error)}</p>` : ''}</article>`; }
   $('#view').innerHTML = h;
+  for (const [id, key] of [['kwPub', 'enabled'], ['kwDm', 'dm_enabled']]) { const b = $('#' + id); if (b && KW) b.onclick = async () => {
+    const on = !KW.data[key]; if (on && !confirm(key === 'enabled' ? 'Turn on automatic public replies to keyword comments?' : 'Turn on automatic DMs? Only works after Meta approves App Review.')) return;
+    b.disabled = true; try { KW.data[key] = on; await writeJson(KW, `${key} ${on ? 'on' : 'off'}`); toast(on ? 'On.' : 'Off.'); V.inbox(); } catch (e) { toast(e.message); b.disabled = false; } }; }
   $('#view').onclick = async (e) => { const b = e.target.closest('button[data-act]'); if (!b) return; const card = b.closest('.card'); const t = S.inbox.find((x) => x.path === card.dataset.p); const d = t.data;
     d.draft = $('.draft', card).value; const st = $('.stage', card); if (st && st.value) { d.stage = st.value; if (st.value !== 'new') d.tag = 'lead'; } b.disabled = true;
     try {
@@ -326,11 +347,12 @@ let ISEG = 'analytics';
 V.stats = async () => {
   let h = `<div class="seg" style="grid-template-columns:repeat(3,1fr)"><button aria-pressed="${ISEG === 'analytics'}" data-s="analytics">Analytics</button><button aria-pressed="${ISEG === 'reports'}" data-s="reports">Reports</button><button aria-pressed="${ISEG === 'research'}" data-s="research">Research</button></div>`;
   if (ISEG === 'analytics') { const L = S.latest, H = S.history;
-    h += `<h2>Analytics</h2><p class="sub">${L ? 'Synced ' + ago(L.at) + ' from the official Instagram API.' : 'No API data yet: syncs daily once Instagram is connected.'}</p>`;
+    h += `<h2>Analytics</h2><p class="sub">${L ? 'Updated ' + ago(L.pulse_at || L.at) + ' from the official Instagram API (every hour).' : 'No API data yet: syncs every hour once Instagram is connected.'}</p>`;
     if (L) { const d = L.day || {};
       h += `<div class="kpis"><div class="kpi"><b>${L.followers ?? '—'}</b><span>Followers</span></div><div class="kpi"><b>${L.posts ?? '—'}</b><span>Posts</span></div><div class="kpi"><b>${d.views ?? '—'}</b><span>Views, last day</span></div><div class="kpi"><b>${d.profile_views ?? '—'}</b><span>Profile visits, last day</span></div></div>`;
       if (H.length > 1) h += `<div class="card"><b>Followers</b>${spark(H.map((x) => x.followers || 0))}<div class="sub" style="margin:0">Goal: 1,000</div></div>`;
-      h += `<div class="card"><b>Posts</b><table><tr><th>Post</th><th>Views</th><th>Shares</th><th>Saves</th></tr>${(L.media || []).map((m) => `<tr><td>${m.permalink ? `<a style="color:var(--acc)" href="${esc(m.permalink)}">${esc((m.caption || m.id).slice(0, 24))}…</a>` : esc(m.id)}</td><td>${m.metrics?.views ?? '—'}</td><td>${m.metrics?.shares ?? '—'}</td><td>${m.metrics?.saved ?? '—'}</td></tr>`).join('')}</table></div>`; }
+      h += `<div class="card"><b>Posts</b><table><tr><th>Post</th><th>Views</th><th>Watched</th><th>Shares</th><th>Saves</th></tr>${(L.media || []).map((m) => { const w = m.metrics?.ig_reels_avg_watch_time; return `<tr><td>${m.permalink ? `<a style="color:var(--acc)" href="${esc(m.permalink)}">${esc((m.caption || m.id).slice(0, 24))}…</a>` : esc(m.id)}</td><td>${m.metrics?.views ?? '—'}</td><td>${w && m.metrics?.views ? (w / 1000).toFixed(1) + ' s' : '—'}</td><td>${m.metrics?.shares ?? '—'}</td><td>${m.metrics?.saved ?? '—'}</td></tr>`; }).join('')}</table><div class="sub" style="margin:6px 0 0">${esc(S.perf?.note || '')}</div></div>`;
+      if (S.perf?.findings?.length) h += `<div class="card"><b>What the numbers say</b>${S.perf.findings.map((f) => `<p style="margin:8px 0 2px">${esc(f.finding)}</p><p class="sub" style="margin:0">→ ${esc(f.action)} <span style="opacity:.7">(${esc(f.label)}, ${f.n} posts)</span></p>`).join('')}</div>`; }
     h += `<div class="actions"><button class="ghost" id="sync">Sync now</button></div>`; }
   else { const files = ISEG === 'reports' ? P(/^data\/reports\/(weekly|monthly|daily-.*\.director).*\.md$/).concat(['data/decisions.md'].filter((p) => TREE.includes(p))) : P(/^content\/(research|plan)\/.*\.md$/);
     h += `<h2>${ISEG === 'reports' ? 'Reports' : 'Research'}</h2><p class="sub">${ISEG === 'reports' ? 'Weekly and monthly reports, the director\'s briefs and the decision log.' : 'Market, trends, competitors, growth and the content plan. Facts have source links; guesses are marked as hypotheses.'}</p>`;
@@ -339,7 +361,7 @@ V.stats = async () => {
     if (!files.length) h += `<div class="empty">Nothing yet.</div>`; }
   $('#view').innerHTML = h;
   $('#view').querySelectorAll('[data-s]').forEach((b) => (b.onclick = () => { ISEG = b.dataset.s; V.stats(); }));
-  const s = $('#sync'); if (s) s.onclick = async () => { try { await dispatch('insights.yml'); toast('Sync started. Refresh in a minute.'); } catch (e) { toast(e.message); } };
+  const s = $('#sync'); if (s) s.onclick = async () => { try { await dispatch('pulse.yml'); toast('Sync started. Refresh in a minute.'); } catch (e) { toast(e.message); } };
 };
 function spark(vals) { const w = 300, h = 70, mx = Math.max(...vals, 1), mn = Math.min(...vals, 0); const pts = vals.map((v, i) => `${(i / Math.max(1, vals.length - 1)) * w},${h - 6 - ((v - mn) / Math.max(1, mx - mn)) * (h - 12)}`).join(' ');
   return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="Followers over time"><polyline points="${pts}" fill="none" stroke="var(--acc)" stroke-width="2.5"/></svg>`; }

@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Zelvero POS · ديمو مجاني</title>
+<meta name="description" content="نظام بيع بيحسب الدولار واللبناني سوا، الباقي لحالو، الدين، الباركود، والمتجر أونلاين. ديمو مجاني على بضاعتك.">
+<meta property="og:title" content="Zelvero POS: الدولار واللبناني بنفس الفاتورة">
+<meta property="og:description" content="ديمو مجاني على بضاعتك. Free demo on your own products.">
+<meta property="og:image" content="zelvero-mark.png">
+<meta name="theme-color" content="#030506">
+<link rel="icon" href="zelvero-mark.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&family=Inter:opsz,wght@14..32,500;14..32,800;14..32,900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #030506; --ink-2: #0b1013; --line: #1b2328; --text: #eef3f5; --muted: #93a1a8;
+    --acc: #2ee6f6; --acc-ink: #00262a; --ok: #3ddc97;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--ink); color: var(--text); font: 17px/1.65 "IBM Plex Sans Arabic", system-ui, sans-serif; }
+  .lat { font-family: "Inter", system-ui, sans-serif; font-optical-sizing: auto; }
+  a { color: var(--acc); }
+  .wrap { max-width: 560px; margin: 0 auto; padding: 0 16px; }
+
+  header { padding: 18px 0 0; display: flex; align-items: center; gap: 10px; }
+  header img { width: 34px; height: 34px; border-radius: 8px; }
+  header b { font: 800 18px/1 "Inter", sans-serif; letter-spacing: -0.02em; }
+
+  /* the receipt is the hero: the one thing every shop owner recognises */
+  .hero { padding: 26px 0 8px; }
+  .hero h1 { font-size: clamp(30px, 8.4vw, 42px); line-height: 1.2; margin: 0 0 10px; font-weight: 700; }
+  .hero h1 .lat { display: block; font-weight: 900; font-size: 0.62em; letter-spacing: -0.03em; color: var(--muted); margin-top: 6px; direction: ltr; text-align: right; }
+  .hero p { color: var(--muted); margin: 0 0 22px; }
+
+  .receipt { background: #fbfbf8; color: #0c0c0c; border-radius: 4px; padding: 18px 18px 26px; font: 600 14px/1.5 "IBM Plex Sans Arabic", sans-serif;
+    position: relative; transform: rotate(-1.2deg); box-shadow: 0 18px 50px rgba(46, 230, 246, 0.12); margin: 0 6px 30px;
+    -webkit-mask: radial-gradient(circle 7px at 50% 100%, transparent 98%, #000) 0 0 / 18px 100% repeat-x; mask: radial-gradient(circle 7px at 50% 100%, transparent 98%, #000) 0 0 / 18px 100% repeat-x; }
+  .receipt h2 { text-align: center; margin: 0; font: 900 18px/1.2 "Inter", sans-serif; letter-spacing: 0.04em; }
+  .receipt .sub { text-align: center; font-size: 12px; color: #555; margin-bottom: 8px; }
+  .receipt .hr { border-top: 2px dashed #111; margin: 8px 0; }
+  .receipt .row { display: flex; justify-content: space-between; gap: 12px; }
+  .receipt .n { direction: ltr; unicode-bidi: isolate; white-space: nowrap; font-family: "Inter", sans-serif; font-weight: 800; }
+  .receipt .grand { font-size: 17px; font-weight: 800; border-top: 2px solid #111; border-bottom: 2px solid #111; padding: 4px 0; margin: 6px 0; }
+  .receipt .hl { background: var(--acc); padding: 0 4px; border-radius: 3px; }
+  .demo-note { font-size: 12px; color: var(--muted); text-align: center; margin: -18px 0 26px; }
+
+  .cta { display: block; width: 100%; text-align: center; background: var(--acc); color: var(--acc-ink); text-decoration: none; border: 0; border-radius: 14px;
+    padding: 16px; font: 700 19px/1.2 "IBM Plex Sans Arabic", sans-serif; cursor: pointer; }
+  .cta:focus-visible, select:focus-visible, input:focus-visible, .ghost:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  .ghost { display: block; text-align: center; margin: 12px 0 0; color: var(--text); text-decoration: none; padding: 12px; border: 1px solid var(--line); border-radius: 14px; font-weight: 600; }
+
+  section { padding: 30px 0 6px; }
+  section > h3 { font-size: 22px; margin: 0 0 14px; }
+  .does { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--line); }
+  .does li { padding: 14px 0; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 1fr; gap: 2px; }
+  .does b { font-size: 17px; }
+  .does span { color: var(--muted); font-size: 15px; }
+
+  form { background: var(--ink-2); border: 1px solid var(--line); border-radius: 18px; padding: 18px; margin-top: 8px; }
+  label { display: block; font-weight: 600; margin: 12px 0 6px; }
+  label:first-of-type { margin-top: 0; }
+  select, input { width: 100%; background: var(--ink); color: var(--text); border: 1px solid #2a353b; border-radius: 12px; padding: 13px 12px; font: 16px "IBM Plex Sans Arabic", sans-serif; }
+  .hint { color: var(--muted); font-size: 13px; margin: 10px 0 14px; }
+  footer { color: var(--muted); font-size: 13px; padding: 30px 0 calc(30px + env(safe-area-inset-bottom)); text-align: center; }
+  @media (prefers-reduced-motion: no-preference) { .receipt { animation: drop .7s cubic-bezier(.2,.8,.2,1) both; } @keyframes drop { from { transform: translateY(-14px) rotate(-1.2deg); opacity: 0; } } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><img src="zelvero-mark.png" alt=""><b>Zelvero</b></header>
+
+  <div class="hero">
+    <h1>الدولار واللبناني بنفس الفاتورة، والباقي بينحسب لحالو.<span class="lat">Dollars and lira on one receipt.</span></h1>
+    <p>نظام بيع (POS) معمول للمحلّات بلبنان. منفرجيك ياه على بضاعتك، ببلاش.</p>
+  </div>
+
+  <div class="receipt" aria-label="مثال فاتورة">
+    <h2>YOUR SHOP</h2>
+    <div class="sub">سعر الصرف: <span class="n">89,500</span></div>
+    <div class="hr"></div>
+    <div class="row"><span>معسّل تفاحتين ×2</span><span class="n">$15.56</span></div>
+    <div class="row"><span>دخان كروز</span><span class="n">$7.70</span></div>
+    <div class="row"><span>مبسم ×3</span><span class="n">$3.00</span></div>
+    <div class="row grand"><span>المجموع</span><span class="n">$26.26</span></div>
+    <div class="row"><span>مدفوع $</span><span class="n">$20.00</span></div>
+    <div class="row"><span>مدفوع ل.ل</span><span class="n">600,000 ل.ل</span></div>
+    <div class="row"><span>الباقي</span><span class="n hl">39,000 ل.ل</span></div>
+  </div>
+  <p class="demo-note">مثال. الأسعار والمحل للعرض بس.</p>
+
+  <a class="cta" href="#demo">بدّي ديمو مجاني</a>
+
+  <section>
+    <h3>شو بيعمل</h3>
+    <ul class="does">
+      <li><b>دولار ولبناني سوا</b><span>الزبون بيدفع بالعملتين، والباقي بيطلع لحالو على أقرب ألف.</span></li>
+      <li><b>الدين مسجّل</b><span>بيع عالحساب، وبتعرف مين عليه قدّيش بكبسة.</span></li>
+      <li><b>باركود وليبلات</b><span>بتمسح المنتج وبينضاف، وبتطبع ليبلات بالسعر لكل صنف.</span></li>
+      <li><b>المرتجع والصندوق</b><span>مرتجع بفاتورة، والصندوق بالعملتين آخر النهار.</span></li>
+      <li><b>متجر أونلاين</b><span>نفس المنتجات بتطلع على موقع إلك، والطلبات بتوصل عالـPOS.</span></li>
+      <li><b>حسابات للموظفين</b><span>كل موظف بحسابو، وإنت بتشوف كل شي.</span></li>
+    </ul>
+  </section>
+
+  <section id="demo">
+    <h3>احجز ديمو</h3>
+    <form id="f">
+      <label for="shop">شو نوع محلّك؟</label>
+      <select id="shop" required>
+        <option value="">اختار…</option>
+        <option>سوبرماركت / ميني ماركت</option><option>دخان ومعسّل</option><option>ألبسة</option><option>موبايلات وإلكترونيات</option>
+        <option>عطور وتجميل</option><option>مطعم / كافيه</option><option>صيدلية</option><option>محل جديد عم يفتح</option><option>غير شي</option>
+      </select>
+      <label for="area">وين المحل؟</label>
+      <input id="area" placeholder="مثلاً: حلبا، طرابلس، بيروت" autocomplete="address-level2">
+      <label for="name">اسمك</label>
+      <input id="name" autocomplete="given-name">
+      <p class="hint">بس تكبس، بيفتح الواتساب أو الإنستغرام والرسالة جاهزة. ما منبعت شي من دون ما تبعت إنت.</p>
+      <button class="cta" type="submit">ابعت الطلب</button>
+    </form>
+    <a class="ghost" id="ig" href="https://ig.me/m/zelveropos">أو احكينا عالإنستغرام</a>
+  </section>
+
+  <footer><span class="lat">Zelvero · POS · Online stores · Custom software</span><br><a href="privacy.html">الخصوصية</a></footer>
+</div>
+<script>
+  // Zelvero's WhatsApp number in international form without "+" (e.g. 96170123456). Empty = Instagram DM only.
+  const WHATSAPP = '';
+  const params = new URLSearchParams(location.search);
+  const src = (params.get('src') || 'bio').replace(/[^a-z0-9-]/gi, '').slice(0, 30);
+  document.getElementById('f').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const shop = document.getElementById('shop').value, area = document.getElementById('area').value.trim(), name = document.getElementById('name').value.trim();
+    const msg = `مرحبا، بدّي ديمو Zelvero POS.\nنوع المحل: ${shop}${area ? `\nالمنطقة: ${area}` : ''}${name ? `\nالاسم: ${name}` : ''}\n(ref: ${src})`;
+    if (WHATSAPP) { location.href = `https://wa.me/${WHATSAPP}?text=${encodeURIComponent(msg)}`; return; }
+    try { navigator.clipboard.writeText(msg); } catch (err) { /* copy not allowed: the DM still opens */ }
+    alert('نسخنا الرسالة. الصقها بالـDM وابعتها.');
+    location.href = 'https://ig.me/m/zelveropos';
+  });
+</script>
+</body>
+</html>

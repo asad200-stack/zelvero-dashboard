@@ -214,7 +214,12 @@ function todayCard() {
 // Auto-post or post it myself: can be changed any time before it goes out (changing it never approves anything).
 function modeSwitch(q) { const d = q.data; if (d.status === 'published' || d.type === 'story') return '';
   const manual = d.publish_mode === 'manual';
-  return `<div class="actions"><button class="ghost" data-mode="${S.queue.indexOf(q)}">${manual ? 'Switch to auto-post' : 'I’ll post it myself'}</button></div>`; }
+  const trial = !manual && d.type === 'reel' ? `<button class="ghost" data-trial="${S.queue.indexOf(q)}" title="Instagram shows it to non-followers first; if it does well it goes to your followers too">${d.trial ? 'Trial reel ✓ (tap to turn off)' : 'Make it a trial reel'}</button>` : '';
+  return `<div class="actions"><button class="ghost" data-mode="${S.queue.indexOf(q)}">${manual ? 'Switch to auto-post' : 'I’ll post it myself'}</button>${trial}</div>`; }
+document.addEventListener('click', async (e) => { const b = e.target.closest('button[data-trial]'); if (!b) return; e.stopPropagation();
+  const q = S.queue[+b.dataset.trial]; const d = q.data; d.trial = !d.trial; b.disabled = true;
+  try { await writeJson(q, `${d.id}: trial reel ${d.trial ? 'on' : 'off'}`); toast(d.trial ? 'Trial reel: non-followers see it first; if it does well it goes to your followers by itself.' : 'Normal reel: followers and non-followers.'); render(); }
+  catch (err) { toast('Could not save: ' + err.message); b.disabled = false; } }, true);
 document.addEventListener('click', async (e) => { const b = e.target.closest('button[data-mode]'); if (!b) return; e.stopPropagation();
   const q = S.queue[+b.dataset.mode]; const d = q.data; d.publish_mode = d.publish_mode === 'manual' ? 'api' : 'manual'; b.disabled = true;
   try { await writeJson(q, `${d.id}: ${d.publish_mode === 'manual' ? 'owner posts it' : 'auto-post'}`); toast(d.publish_mode === 'manual' ? 'OK: on the day it shows under “Post now” with the video and caption ready.' : 'OK: it posts by itself at its time.'); render(); }

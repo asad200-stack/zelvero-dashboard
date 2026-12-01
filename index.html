@@ -132,11 +132,24 @@ async function mediaUrl(path) {
   // Videos are 10+ MB: the raw API call fails on iPhone Safari ("Load failed"), so big files come
   // from the file's download_url (raw.githubusercontent.com, CORS-open, no auth header needed).
   if (/\.(mp4|mov)$/i.test(path)) {
-    const m = await fetch(`${CFG.api}/repos/${CFG.repo}/contents/${path}`, { headers: { Authorization: `Bearer ${CFG.token}`, Accept: 'application/vnd.github+json' } });
-    if (!m.ok) return '';
-    const meta = await m.json(); if (!meta.download_url) return '';
-    const v = await fetch(meta.download_url, { cache: 'no-store' });
-    if (!v.ok) return ''; return (blobCache[path] = URL.createObjectURL(await v.blob()));
+    // Three ways to the same file; the phone network or Safari sometimes refuses one of them.
+    const tries = [];
+    try {
+      const m = await fetch(`${CFG.api}/repos/${CFG.repo}/contents/${path}`, { headers: { Authorization: `Bearer ${CFG.token}`, Accept: 'application/vnd.github+json' }, cache: 'no-store' });
+      tries.push(`info ${m.status}`);
+      if (m.ok) { const meta = await m.json(); if (meta.download_url) { const v = await fetch(meta.download_url, { cache: 'no-store' }); tries.push(`raw ${v.status}`); if (v.ok) return (blobCache[path] = URL.createObjectURL(await v.blob())); } }
+    } catch (e) { tries.push(`raw ${e.message}`); }
+    try {
+      const v = await fetch(`${CFG.api}/repos/${CFG.repo}/contents/${path}`, { headers: { Authorization: `Bearer ${CFG.token}`, Accept: 'application/vnd.github.raw' }, cache: 'no-store' });
+      tries.push(`api ${v.status}`); if (v.ok) return (blobCache[path] = URL.createObjectURL(await v.blob()));
+    } catch (e) { tries.push(`api ${e.message}`); }
+    try { // the full-quality copy the Render workflow keeps in the "media" release
+      const rel = await gh('/releases/tags/media'); const a = (rel.assets || []).find((x) => x.name === path.split('/').pop());
+      if (a) { const v = await fetch(`${CFG.api}/repos/${CFG.repo}/releases/assets/${a.id}`, { headers: { Authorization: `Bearer ${CFG.token}`, Accept: 'application/octet-stream' } }); tries.push(`release ${v.status}`); if (v.ok) return (blobCache[path] = URL.createObjectURL(await v.blob())); }
+      else tries.push('release none');
+    } catch (e) { tries.push(`release ${e.message}`); }
+    console.warn('video load failed', path, tries); mediaUrl.lastTries = tries.join(', ');
+    return '';
   }
   const r = await fetch(`${CFG.api}/repos/${CFG.repo}/contents/${path}`, { headers: { Authorization: `Bearer ${CFG.token}`, Accept: 'application/vnd.github.raw' } });
   if (!r.ok) return ''; return (blobCache[path] = URL.createObjectURL(await r.blob()));
@@ -347,7 +360,7 @@ async function postClick(e) {
   if (b.dataset.step === 'prep') { b.disabled = true; b.textContent = 'Preparing…';
     // You are posting it yourself: the agency must not post it too. Auto-post waits 3 hours (or for "I posted it").
     if (d.status === 'approved' && d.publish_mode !== 'manual' && !d.owner_posting_at) { d.owner_posting_at = now(); writeJson(q, `${d.id}: owner is posting it by hand`).catch(() => {}); }
-    try { const paths = d.slides || [`media/library/${d.video_asset}`]; FILES[d.id] = await Promise.all(paths.map(async (p, k) => { const u = await mediaUrl(p); if (!u) throw new Error('file not found: ' + p); const bl = await (await fetch(u)).blob(); if (bl.size < 1000) throw new Error('empty file: ' + p); return new File([bl], `zelvero-${d.id}-${k + 1}.${p.split('.').pop()}`, { type: bl.type || (p.endsWith('.mp4') ? 'video/mp4' : 'image/jpeg') }); }));
+    try { const paths = d.slides || [`media/library/${d.video_asset}`]; FILES[d.id] = await Promise.all(paths.map(async (p, k) => { const u = await mediaUrl(p); if (!u) throw new Error(`file not found: ${p} (${mediaUrl.lastTries || ''})`); const bl = await (await fetch(u)).blob(); if (bl.size < 1000) throw new Error('empty file: ' + p); return new File([bl], `zelvero-${d.id}-${k + 1}.${p.split('.').pop()}`, { type: bl.type || (p.endsWith('.mp4') ? 'video/mp4' : 'image/jpeg') }); }));
       b.textContent = '2 · Open Instagram'; b.dataset.step = 'share'; b.disabled = false; toast('Ready. Tap “Open Instagram”.');
     } catch (err) { b.disabled = false; b.textContent = '1 · Prepare'; toast('Could not load the video: ' + err.message); } return true; }
   if (b.dataset.step === 'share') { const files = FILES[d.id];

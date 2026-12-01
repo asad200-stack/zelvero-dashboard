@@ -46,6 +46,7 @@ nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: grid; 
 nav button { background: none; color: var(--mute); padding: 10px 0 9px; font: 600 11px/1.2 Inter; display: flex; flex-direction: column; align-items: center; gap: 4px; border-radius: 0; position: relative; }
 nav button svg { width: 22px; height: 22px; }
 nav button[aria-current=page] { color: var(--acc); }
+.watch summary { color: var(--acc); cursor: pointer; font-weight: 600; margin-top: 6px; } .watch .media { margin-top: 8px; }
 nav .badge { position: absolute; top: 6px; left: calc(50% + 6px); background: var(--acc); color: var(--acc-ink); border-radius: 99px; font-size: 10px; padding: 2px 5px; }
 .kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
 .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 14px; }
@@ -250,13 +251,18 @@ function approvals() {
   return h;
 }
 function calendar() {
-  const items = S.queue.filter((q) => q.data.publish_at && q.data.status !== 'rejected'); let h = `<h2>Calendar</h2><p class="sub">Auto-posts go out within 30 minutes of their time (09:00–23:30 Beirut).</p>`, last = '';
+  // Only what is coming (and what went out in the last 2 days): old and rejected posts stay out of sight.
+  const since = Date.now() - 2 * 864e5;
+  const items = S.queue.filter((q) => q.data.publish_at && !['rejected', 'archived'].includes(q.data.status) && (q.data.status !== 'published' || new Date(q.data.publish_at) > since))
+    .sort((a, b) => a.data.publish_at.localeCompare(b.data.publish_at));
+  let h = `<h2>Calendar</h2><p class="sub">Tap a post to watch exactly what goes out. Auto-posts go out within 30 minutes of their time.</p>`, last = '';
   for (const q of items) { const d = q.data, day = fmtDay(d.publish_at);
     if (day !== last) { h += `<div class="day">${day.toUpperCase()}</div>`; last = day; }
     const files = d.slides ? d.slides.join('|') : d.preview;
-    h += `<div class="slot"><img data-src="${esc(d.cover)}" alt=""><div class="grow"><b>${esc(d.title || d.id)}</b><div class="sub" style="margin:4px 0">${fmtTime(d.publish_at)} · ${esc(d.type)} · ${d.publish_mode === 'manual' ? 'you post' : 'auto-post'}</div>
+    const watch = d.preview && d.status !== 'published' ? `<details class="watch"><summary>Watch</summary><div class="media"><video data-lazy="${esc(d.preview)}" playsinline controls preload="none"></video></div></details>` : '';
+    h += `<div class="slot"><img data-src="${esc(d.cover || (d.preview || '').replace('/previews/', '/covers/').replace('.mp4', '.qa.jpg'))}" alt=""><div class="grow"><b>${esc(d.title || d.id)}</b><div class="sub" style="margin:4px 0">${fmtTime(d.publish_at)} · ${esc(d.type)} · ${d.publish_mode === 'manual' ? 'you post' : 'auto-post'}</div>
       <span class="tag ${esc(d.status)}">${esc(d.status)}</span>${d.permalink ? `<a href="${esc(d.permalink)}" style="color:var(--acc)">Open</a>` : ''}
-      </div></div>${d.publish_mode === 'manual' && d.status === 'approved' ? postCard(q) : ''}`; }
+      ${watch}</div></div>${d.publish_mode === 'manual' && d.status === 'approved' ? postCard(q) : ''}`; }
   return h + (items.length ? '' : `<div class="empty">Nothing scheduled.</div>`) + `<div class="actions"><button class="ghost" id="tick">Run publisher now</button></div>`;
 }
 
@@ -449,6 +455,8 @@ V.agents = async () => {
     $('#errs').innerHTML = `<b>Errors and blocked items</b>${fails.slice(0, 8).map((r) => `<p class="sub" style="margin:6px 0 0"><a style="color:var(--bad)" href="${esc(r.html_url)}">${esc(r.name)} failed</a> · ${ago(r.created_at)}</p>`).join('')}${logFails.map((r) => `<p class="sub" style="margin:6px 0 0"><span class="st ${r.result}"></span>${esc(r.agent)} ${r.result}: ${esc(r.summary.slice(0, 120))}</p>`).join('') || (fails.length ? '' : '<p class="sub">None.</p>')}`;
   } catch (e) { $('#costs').innerHTML = `<b>Usage and cost</b><p class="sub">Could not read Actions runs (${esc(e.message)}). The key needs "Actions: Read".</p>`; $('#errs').innerHTML = '<b>Errors</b><p class="sub">Unavailable</p>'; }
 };
+// Calendar videos load only when opened (each is several MB).
+document.addEventListener('toggle', (e) => { const v = e.target.matches && e.target.matches('details.watch') && e.target.open && e.target.querySelector('video[data-lazy]'); if (v && !v.src) mediaUrl(v.dataset.lazy).then((u) => { if (u) v.src = u; }); }, true);
 async function hydrateMedia() { for (const el of document.querySelectorAll('[data-src]')) { const p = el.dataset.src; if (p) mediaUrl(p).then((u) => { if (u) el.src = u; }); } }
 
 /* ---------- setup + routing ---------- */

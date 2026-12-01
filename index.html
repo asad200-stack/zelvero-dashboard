@@ -178,7 +178,8 @@ const V = {};
 V.home = async () => {
   const D = S.daily, d = D && D.decision;
   const due = S.queue.filter((q) => q.data.status === 'approved' && q.data.publish_mode === 'manual' && q.data.publish_at && new Date(q.data.publish_at) - Date.now() < 18 * 3600e3);
-  let h = due.length ? `<h2>Post now</h2><p class="sub">Approved and due. You pick the song in Instagram.</p>${due.map(postCard).join('')}` : '';
+  let h = todayCard();
+  h += due.length ? `<h2>Post now</h2><p class="sub">Approved and due. You pick the song in Instagram.</p>${due.map(postCard).join('')}` : '';
   h += `<h2>Today</h2><p class="sub">${D ? 'Daily report for ' + esc(D.date) + ' · generated ' + ago(D.generated_at) : 'The daily report appears after the first daily run (Insights workflow, 07:15 Beirut).'}</p>`;
   if (d) {
     h += `<div class="card"><p class="sub" style="margin:0 0 4px">Publish today?</p><p class="big ${d.publish_today ? 'yes' : 'no'}">${d.publish_today ? 'Yes' : 'No'}</p><ul class="sub" style="margin:6px 0 0;padding-left:18px">${d.why.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>
@@ -196,6 +197,28 @@ V.home = async () => {
   $('#view').innerHTML = h; hydrateMedia();
   $('#view').onclick = (e) => { postClick(e); };
 };
+// What goes out today (Beirut day), with time, how it posts, and the video itself.
+function todayCard() {
+  const day = (iso) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Beirut' });
+  const today = day(now());
+  const items = S.queue.filter((q) => q.data.publish_at && day(q.data.publish_at) === today && !['rejected', 'archived'].includes(q.data.status))
+    .sort((a, b) => a.data.publish_at.localeCompare(b.data.publish_at));
+  if (!items.length) return `<h2>Going out today</h2><div class="empty">Nothing scheduled today.</div>`;
+  return `<h2>Going out today</h2>` + items.map((q) => { const d = q.data;
+    const state = d.status === 'published' ? 'Posted ✓' : d.status === 'approved' ? (d.publish_mode === 'manual' ? 'You post it' : 'Posts by itself') : 'Needs your approval';
+    return `<div class="card"><div class="row"><div class="grow"><b>${esc(d.title || d.id)}</b><div class="sub" style="margin:4px 0 0">${fmtTime(d.publish_at)} · ${esc(d.type)} · ${state}</div></div><span class="tag ${esc(d.status)}">${esc(d.status)}</span></div>
+      ${d.preview ? `<details class="watch"><summary>Watch</summary><div class="media"><video data-lazy="${esc(d.preview)}" playsinline controls preload="none"></video></div></details>` : ''}
+      ${d.permalink ? `<p class="sub" style="margin:8px 0 0"><a href="${esc(d.permalink)}" style="color:var(--acc)">Open on Instagram</a></p>` : ''}
+      ${modeSwitch(q)}</div>`; }).join('');
+}
+// Auto-post or post it myself: can be changed any time before it goes out (changing it never approves anything).
+function modeSwitch(q) { const d = q.data; if (d.status === 'published' || d.type === 'story') return '';
+  const manual = d.publish_mode === 'manual';
+  return `<div class="actions"><button class="ghost" data-mode="${S.queue.indexOf(q)}">${manual ? 'Switch to auto-post' : 'I’ll post it myself'}</button></div>`; }
+document.addEventListener('click', async (e) => { const b = e.target.closest('button[data-mode]'); if (!b) return; e.stopPropagation();
+  const q = S.queue[+b.dataset.mode]; const d = q.data; d.publish_mode = d.publish_mode === 'manual' ? 'api' : 'manual'; b.disabled = true;
+  try { await writeJson(q, `${d.id}: ${d.publish_mode === 'manual' ? 'owner posts it' : 'auto-post'}`); toast(d.publish_mode === 'manual' ? 'OK: on the day it shows under “Post now” with the video and caption ready.' : 'OK: it posts by itself at its time.'); render(); }
+  catch (err) { toast('Could not save: ' + err.message); b.disabled = false; } }, true);
 function feed() { // activity history: queue/inbox history + agent runs
   const ev = [];
   for (const q of S.queue) for (const x of q.data.history || []) ev.push({ at: x.at, text: `${q.data.title || q.data.id}: ${x.status} (${x.by})` });
@@ -262,7 +285,7 @@ function calendar() {
     const watch = d.preview && d.status !== 'published' ? `<details class="watch"><summary>Watch</summary><div class="media"><video data-lazy="${esc(d.preview)}" playsinline controls preload="none"></video></div></details>` : '';
     h += `<div class="slot"><img data-src="${esc(d.cover || (d.preview || '').replace('/previews/', '/covers/').replace('.mp4', '.qa.jpg'))}" alt=""><div class="grow"><b>${esc(d.title || d.id)}</b><div class="sub" style="margin:4px 0">${fmtTime(d.publish_at)} · ${esc(d.type)} · ${d.publish_mode === 'manual' ? 'you post' : 'auto-post'}</div>
       <span class="tag ${esc(d.status)}">${esc(d.status)}</span>${d.permalink ? `<a href="${esc(d.permalink)}" style="color:var(--acc)">Open</a>` : ''}
-      ${watch}</div></div>${d.publish_mode === 'manual' && d.status === 'approved' ? postCard(q) : ''}`; }
+      ${watch}${modeSwitch(q)}</div></div>${d.publish_mode === 'manual' && d.status === 'approved' ? postCard(q) : ''}`; }
   return h + (items.length ? '' : `<div class="empty">Nothing scheduled.</div>`) + `<div class="actions"><button class="ghost" id="tick">Run publisher now</button></div>`;
 }
 

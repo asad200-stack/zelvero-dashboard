@@ -110,7 +110,21 @@ async function readFile(path) { const d = await gh(`/contents/${path}`); return 
 async function readJsonDoc(path) { const f = await readFile(path); return { path, sha: f.sha, data: JSON.parse(f.text) }; }
 async function readJson(path) { try { return (await readJsonDoc(path)).data; } catch { return null; } }
 async function readText(path) { try { return (await readFile(path)).text; } catch { return ''; } }
-async function writeJson(doc, msg) { const r = await gh(`/contents/${doc.path}`, { method: 'PUT', body: JSON.stringify({ message: msg, content: b64e(JSON.stringify(doc.data, null, 2) + '\n'), sha: doc.sha }) }); doc.sha = r.content.sha; return doc; }
+async function writeJson(doc, msg) {
+  const put = () => gh(`/contents/${doc.path}`, { method: 'PUT', body: JSON.stringify({ message: msg, content: b64e(JSON.stringify(doc.data, null, 2) + '\n'), sha: doc.sha }) });
+  let r;
+  try { r = await put(); }
+  catch (e) {
+    // The agency (render, publish, numbers) may have saved this file since the page loaded: take its
+    // latest version, put the owner's change on top (history from both sides), and save again.
+    if (!/^(409|422)\b/.test(e.message)) throw e;
+    const fresh = await readJsonDoc(doc.path);
+    const seen = new Set(); const history = [...(fresh.data.history || []), ...(doc.data.history || [])].filter((h) => { const k = `${h.at}|${h.by}|${h.status}`; if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+    doc.data = { ...fresh.data, ...doc.data, history }; doc.sha = fresh.sha;
+    r = await put();
+  }
+  doc.sha = r.content.sha; return doc;
+}
 async function createJson(path, data, msg) { return gh(`/contents/${path}`, { method: 'PUT', body: JSON.stringify({ message: msg, content: b64e(JSON.stringify(data, null, 2) + '\n') }) }); }
 const blobCache = {};
 async function mediaUrl(path) {
@@ -177,9 +191,10 @@ const basis = (b) => `<span class="basis ${esc(b)}">${esc(b)}</span>`;
 const V = {};
 V.home = async () => {
   const D = S.daily, d = D && D.decision;
-  const due = S.queue.filter((q) => q.data.status === 'approved' && q.data.publish_mode === 'manual' && q.data.publish_at && new Date(q.data.publish_at) - Date.now() < 18 * 3600e3);
+  const bday = (iso) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Beirut' });
+  const due = S.queue.filter((q) => q.data.status === 'approved' && q.data.publish_mode === 'manual' && q.data.publish_at && bday(q.data.publish_at) < bday(now()));
   let h = todayCard();
-  h += due.length ? `<h2>Post now</h2><p class="sub">Approved and due. You pick the song in Instagram.</p>${due.map(postCard).join('')}` : '';
+  h += due.length ? `<h2>Still to post</h2><p class="sub">From earlier days, waiting for you. You pick the song in Instagram.</p>${due.map(postCard).join('')}` : '';
   h += `<h2>Today</h2><p class="sub">${D ? 'Daily report for ' + esc(D.date) + ' · generated ' + ago(D.generated_at) : 'The daily report appears after the first daily run (Insights workflow, 07:15 Beirut).'}</p>`;
   if (d) {
     h += `<div class="card"><p class="sub" style="margin:0 0 4px">Publish today?</p><p class="big ${d.publish_today ? 'yes' : 'no'}">${d.publish_today ? 'Yes' : 'No'}</p><ul class="sub" style="margin:6px 0 0;padding-left:18px">${d.why.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>
@@ -209,9 +224,13 @@ function todayCard() {
     return `<div class="card"><div class="row"><div class="grow"><b>${esc(d.title || d.id)}</b><div class="sub" style="margin:4px 0 0">${fmtTime(d.publish_at)} · ${esc(d.type)} · ${state}</div></div><span class="tag ${esc(d.status)}">${esc(d.status)}</span></div>
       ${d.preview ? `<details class="watch"><summary>Watch</summary><div class="media"><video data-lazy="${esc(d.preview)}" playsinline controls preload="none"></video></div></details>` : ''}
       ${d.permalink ? `<p class="sub" style="margin:8px 0 0"><a href="${esc(d.permalink)}" style="color:var(--acc)">Open on Instagram</a></p>` : ''}
-      ${modeSwitch(q)}</div>`; }).join('');
+      ${modeSwitch(q)}${selfKit(q)}${d.publish_mode === 'manual' && d.status === 'approved' ? postCard(q) : ''}</div>`; }).join('');
 }
 // Auto-post or post it myself: can be changed any time before it goes out (changing it never approves anything).
+// Any coming post can be posted by hand (your song from Instagram) without switching it off first.
+function selfKit(q) { const d = q.data;
+  if (d.status !== 'approved' || d.publish_mode === 'manual' || d.type === 'story') return '';
+  return `<details class="watch"><summary>Post it myself now (my song)</summary>${postCard(q)}<p class="sub">Tapping Prepare stops the auto-post for 3 hours. After you post, tap “I posted it ✓”.</p></details>`; }
 function modeSwitch(q) { const d = q.data; if (d.status === 'published' || d.type === 'story') return '';
   const manual = d.publish_mode === 'manual';
   const trial = !manual && d.type === 'reel' ? `<button class="ghost" data-trial="${S.queue.indexOf(q)}" title="Instagram shows it to non-followers first; if it does well it goes to your followers too">${d.trial ? 'Trial reel ✓ (tap to turn off)' : 'Make it a trial reel'}</button>` : '';
@@ -290,7 +309,7 @@ function calendar() {
     const watch = d.preview && d.status !== 'published' ? `<details class="watch"><summary>Watch</summary><div class="media"><video data-lazy="${esc(d.preview)}" playsinline controls preload="none"></video></div></details>` : '';
     h += `<div class="slot"><img data-src="${esc(d.cover || (d.preview || '').replace('/previews/', '/covers/').replace('.mp4', '.qa.jpg'))}" alt=""><div class="grow"><b>${esc(d.title || d.id)}</b><div class="sub" style="margin:4px 0">${fmtTime(d.publish_at)} · ${esc(d.type)} · ${d.publish_mode === 'manual' ? 'you post' : 'auto-post'}</div>
       <span class="tag ${esc(d.status)}">${esc(d.status)}</span>${d.permalink ? `<a href="${esc(d.permalink)}" style="color:var(--acc)">Open</a>` : ''}
-      ${watch}${modeSwitch(q)}</div></div>${d.publish_mode === 'manual' && d.status === 'approved' ? postCard(q) : ''}`; }
+      ${watch}${modeSwitch(q)}${selfKit(q)}</div></div>${d.publish_mode === 'manual' && d.status === 'approved' ? postCard(q) : ''}`; }
   return h + (items.length ? '' : `<div class="empty">Nothing scheduled.</div>`) + `<div class="actions"><button class="ghost" id="tick">Run publisher now</button></div>`;
 }
 
@@ -326,6 +345,8 @@ async function copyCaption(d, card) {
 async function postClick(e) {
   const b = e.target.closest('button[data-step]'); if (!b) return false; const card = b.closest('[data-post]'); const q = S.queue[+card.dataset.post]; const d = q.data;
   if (b.dataset.step === 'prep') { b.disabled = true; b.textContent = 'Preparing…';
+    // You are posting it yourself: the agency must not post it too. Auto-post waits 3 hours (or for "I posted it").
+    if (d.status === 'approved' && d.publish_mode !== 'manual' && !d.owner_posting_at) { d.owner_posting_at = now(); writeJson(q, `${d.id}: owner is posting it by hand`).catch(() => {}); }
     try { const paths = d.slides || [`media/library/${d.video_asset}`]; FILES[d.id] = await Promise.all(paths.map(async (p, k) => { const u = await mediaUrl(p); if (!u) throw new Error('file not found: ' + p); const bl = await (await fetch(u)).blob(); if (bl.size < 1000) throw new Error('empty file: ' + p); return new File([bl], `zelvero-${d.id}-${k + 1}.${p.split('.').pop()}`, { type: bl.type || (p.endsWith('.mp4') ? 'video/mp4' : 'image/jpeg') }); }));
       b.textContent = '2 · Open Instagram'; b.dataset.step = 'share'; b.disabled = false; toast('Ready. Tap “Open Instagram”.');
     } catch (err) { b.disabled = false; b.textContent = '1 · Prepare'; toast('Could not load the video: ' + err.message); } return true; }

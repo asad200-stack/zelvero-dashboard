@@ -206,7 +206,7 @@ V.home = async () => {
   const D = S.daily, d = D && D.decision;
   const bday = (iso) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Beirut' });
   const due = S.queue.filter((q) => q.data.status === 'approved' && q.data.publish_mode === 'manual' && q.data.publish_at && bday(q.data.publish_at) < bday(now()));
-  let h = todayCard();
+  let h = todayCard() + await voiceCard();
   h += due.length ? `<h2>Still to post</h2><p class="sub">From earlier days, waiting for you. You pick the song in Instagram.</p>${due.map(postCard).join('')}` : '';
   h += `<h2>Today</h2><p class="sub">${D ? 'Daily report for ' + esc(D.date) + ' · generated ' + ago(D.generated_at) : 'The daily report appears after the first daily run (Insights workflow, 07:15 Beirut).'}</p>`;
   if (d) {
@@ -225,6 +225,38 @@ V.home = async () => {
   $('#view').innerHTML = h; hydrateMedia();
   $('#view').onclick = (e) => { postClick(e); };
 };
+// Voices to record (owner, 2026-12-02): copy the script into ElevenLabs, regenerate until it is 100% right,
+// download it and upload it here. The agency splits it into the lines, cuts it tight and builds the reel on it.
+async function voiceCard() {
+  const ids = P(/^studio\/projects\/[^/]+\/voice-paste\.txt$/).map((x) => x.split('/')[2]);
+  const rows = (await Promise.all(ids.map(async (id) => { const m = await readJson(`studio/projects/${id}/meta.json`) || {};
+    return m.voice_status === 'approved' ? null : { id, m, text: await readText(`studio/projects/${id}/voice-paste.txt`) }; }))).filter(Boolean);
+  if (!rows.length) return '';
+  return `<h2>Voices to record</h2><p class="sub">Copy → paste in ElevenLabs (your voice, Eleven v4) → regenerate until it is perfect → download → Upload. The reel is built on your take.</p>` +
+    rows.map((r) => `<div class="card"><b>${esc(r.m.hook_en || r.id)}</b><div class="sub" style="margin:2px 0 8px">${esc(r.id)} · ${esc(r.m.hook_formula || '')}</div>
+      <pre dir="rtl" style="white-space:pre-wrap;font:16px/1.7 'IBM Plex Sans Arabic',system-ui;margin:0 0 10px;padding:10px;border-radius:12px;background:rgb(255 255 255 / .05)">${esc(r.text)}</pre>
+      <div class="actions"><button class="ghost" data-vcopy="${esc(r.id)}">Copy script</button><button class="ghost" data-vopen="1">Open ElevenLabs</button>
+      <button class="primary" data-vpick="${esc(r.id)}">Upload my take</button><input type="file" accept="audio/*,.mp3,.wav,.m4a" data-vup="${esc(r.id)}" hidden></div>
+      <p class="sub" data-vmsg="${esc(r.id)}" style="margin:8px 0 0"></p></div>`).join('');
+}
+document.addEventListener('click', async (e) => {
+  if (e.target.closest('[data-vopen]')) { window.open('https://elevenlabs.io/app/speech-synthesis/text-to-speech', '_blank', 'noopener'); return; }
+  const pk = e.target.closest('[data-vpick]'); if (pk) { document.querySelector(`[data-vup="${pk.dataset.vpick}"]`).click(); return; }
+  const b = e.target.closest('[data-vcopy]'); if (!b) return;
+  const t = await readText(`studio/projects/${b.dataset.vcopy}/voice-paste.txt`);
+  try { await navigator.clipboard.writeText(t); toast('Script copied'); } catch { toast('Select the text and copy it'); } });
+document.addEventListener('change', async (e) => { const f = e.target.closest('[data-vup]'); if (!f || !f.files[0]) return;
+  const id = f.dataset.vup, file = f.files[0], msg = document.querySelector(`[data-vmsg="${id}"]`);
+  if (file.size > 20e6) { msg.textContent = 'File is over 20 MB: export MP3 from ElevenLabs.'; return; }
+  msg.textContent = 'Uploading…';
+  try {
+    const buf = new Uint8Array(await file.arrayBuffer()); let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+    const ext = (file.name.split('.').pop() || 'mp3').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp3', path = `studio/projects/${id}/voice-owner.${ext}`;
+    let sha; try { sha = (await gh(`/contents/${path}`)).sha; } catch {}
+    await gh(`/contents/${path}`, { method: 'PUT', body: JSON.stringify({ message: `voice-owner: ${id} (owner's ElevenLabs take)`, content: btoa(bin), ...(sha ? { sha } : {}) }) });
+    msg.textContent = 'Uploaded ✓ The agency is splitting it into the lines now (about 5 minutes), then builds the reel on it.'; toast('Take uploaded');
+  } catch (err) { msg.textContent = 'Upload failed: ' + err.message; } });
+
 // What goes out today (Beirut day), with time, how it posts, and the video itself.
 function todayCard() {
   const day = (iso) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Beirut' });
